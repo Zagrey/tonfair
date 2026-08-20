@@ -618,6 +618,28 @@
       color: #0369a1;
     }
 
+    .history-inspector {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      color: var(--text-mid);
+      font-family: var(--mono);
+      font-size: 0.65rem;
+    }
+
+    .history-inspector a {
+      color: var(--cyan);
+      font-weight: 600;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .history-inspector a:hover { text-decoration: underline; }
+
     /* ── Lifecycle Stepper ── */
     .stepper-wrap {
       display: flex;
@@ -957,6 +979,10 @@
       <button class="tf-btn" id="loadBtn" onclick="loadContract()">Load contract</button>
     </div>
     <div class="msg" id="contractMsg"></div>
+    <div class="history-inspector">
+      <span>Want to understand every transaction?</span>
+      <a id="historyInspectorLink" href="https://tonfair.com/contract-lifecycle.html?network=testnet&amp;input=kQAeNlUYU0MYPYuY8OYe-Zw4bxiSdfQ8s9-7_SkSCtyNBnVo" target="_blank" rel="noopener">Inspect transaction history ↗</a>
+    </div>
   </div>
 
   <!-- Contract info -->
@@ -1268,6 +1294,22 @@ function restBase() {
   return RPC_URL[network].replace('/jsonRPC', '');
 }
 
+function updateHistoryInspectorLink(address) {
+  const fallback = 'kQAeNlUYU0MYPYuY8OYe-Zw4bxiSdfQ8s9-7_SkSCtyNBnVo';
+  const input = address || contractAddr || fallback;
+  const q = new URLSearchParams({ network, input });
+  document.getElementById('historyInspectorLink').href =
+    `https://tonfair.com/contract-lifecycle.html?${q.toString()}`;
+}
+
+function setNet(net) {
+  network = net === 'mainnet' ? 'mainnet' : 'testnet';
+  tonweb = mkTonweb(network);
+  document.getElementById('btnMain').classList.toggle('active', network === 'mainnet');
+  document.getElementById('btnTest').classList.toggle('active', network === 'testnet');
+  updateHistoryInspectorLink();
+}
+
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function runGetMethod(address, method, stack) {
@@ -1391,6 +1433,7 @@ async function loadContract() {
     const balNano = BigInt(infoRes.result.balance || '0');
 
     contractAddr = addr;
+    updateHistoryInspectorLink(addr);
 
     let eventId = '0';
     let marketId = '0';
