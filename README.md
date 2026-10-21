@@ -73,7 +73,7 @@ sequenceDiagram
 
     rect rgba(236, 100, 100, 0.12)
         Note over User,Oracle: 🛡️ Emergency Exits — funds always recoverable, no trust required
-        Note over EventPool: Exchange never proposes a result within 3 days of event start:<br/>→ any trader calls Settle → full refund, no exchange or Oracle needed.
+        Note over EventPool: Exchange never proposes a result within 3 days of match start<br/>(30 days after betting closes for predictions):<br/>→ any trader calls Settle → full refund, no exchange or Oracle needed.
         Note over EventPool: Oracle never resolves an open dispute within 3 days:<br/>→ any trader calls Settle → full refund, no exchange or Oracle needed.
         Note over Vault: Even if the exchange shuts down permanently,<br/>traders can recover their funds on-chain.
     end

@@ -1226,8 +1226,9 @@
   <div class="sec-label">Emergency Claim</div>
   <div class="card">
     <div class="warn-box">
-      Settle is permissionless. Emergency refund becomes available 3 days after the event start
-      if the exchange never proposed a result. Requires ~0.05 TON for gas.<br>
+      Settle is permissionless. If the exchange never proposed a result, emergency refund becomes available
+      3 days after the match start (sports, UP/DOWN) or 30 days after betting closes on the market (predictions).
+      Requires ~0.05 TON for gas.<br>
       Returns the actually deposited amounts (minus tiny network fee). Anyone can trigger — funds always go to vault addresses.
     </div>
     <div id="ton-connect"></div>
@@ -1245,7 +1246,8 @@
 
 <script>
 // ── CONSTANTS ──────────────────────────────────────────────
-const EMERGENCY_DELAY = 259200; // EventPool DISPUTE_EMERGENCY: 3 days
+const EMERGENCY_DELAY = 259200; // EventPool DISPUTE_EMERGENCY: 3 days (dispute; no result for sports / UP_DOWN)
+const RESULT_EMERGENCY_PREDICTION = 2592000; // EventPool RESULT_EMERGENCY_PREDICTION: 30 days (no result for a prediction)
 const DEPLOY_FEE = 20000000n;
 const TRANSFER_GAS_FEE = 20000000n;
 const DEPOSIT_TOLERANCE = 1000000n;
@@ -1263,7 +1265,7 @@ const ERR = {
   107: 'Not a participant of this deal',
   108: 'No active deals in contract',
   109: 'Only exchange can deactivate the contract',
-  110: 'Result not set yet — emergency refund needs 3 days after the event start',
+  110: 'Result not set yet — emergency refund opens 3 days after the match start (30 days after betting closes for predictions)',
   112: 'Not settleable yet — the challenge/dispute window has not closed',
   113: 'Wrong contract state for this operation',
   114: 'Result is already disputed',
@@ -1344,6 +1346,7 @@ let contractState = {
   challengePeriod: 21600,
   challengeDeadline: 0,
   disputeEmergencyDeadline: 0,
+  resultEmergencyDeadline: 0,
   scoreHome: 0,
   scoreAway: 0,
   predictionResult: 0,
@@ -1382,7 +1385,7 @@ function resetContractState() {
   contractAddr = null; startTimeSec = null; dealData = null;
   contractState = {
     resultState: 0, dealsCount: 0, activeDealsCount: 0, eventType: 0, proposedAt: 0, challengedAt: 0, challengePeriod: 21600,
-    challengeDeadline: 0, disputeEmergencyDeadline: 0, scoreHome: 0, scoreAway: 0,
+    challengeDeadline: 0, disputeEmergencyDeadline: 0, resultEmergencyDeadline: 0, scoreHome: 0, scoreAway: 0,
     predictionResult: 0, creatorFeePct: 0, exchangeFeePct: 5, isUserEvent: false,
     creatorAddr: null, oracleAddr: null, exchangeAddr: null
   };
@@ -1553,6 +1556,16 @@ async function loadContract() {
     contractState.disputeEmergencyDeadline = contractState.resultState === 2
       ? contractState.challengedAt + EMERGENCY_DELAY
       : 0;
+    // The no-result deadline comes from the contract itself (getter resultEmergencyDeadline: 30 days for
+    // predictions, 3 days otherwise). Pools of older code have no getter, and for them it is always 3 days.
+    contractState.resultEmergencyDeadline = startTimeSec + EMERGENCY_DELAY;
+    try {
+      const reRes = await runGetMethod(addr, 'resultEmergencyDeadline', []);
+      if (reRes.exit_code === 0 && reRes.stack && reRes.stack[0]) {
+        const val = parseInt(reRes.stack[0][1], 16);
+        if (val > 0) contractState.resultEmergencyDeadline = val;
+      }
+    } catch(e) {}
 
     // Render Event Link
     const eventLinkWrap = document.getElementById('eventLinkWrap');
@@ -1964,8 +1977,8 @@ function tickTimer() {
   const claimBtn = document.getElementById('claimBtn');
   const now = Math.floor(Date.now() / 1000);
 
-  let targetTs = startTimeSec + EMERGENCY_DELAY;
-  let totalWindow = EMERGENCY_DELAY;
+  let targetTs = contractState.resultEmergencyDeadline || (startTimeSec + EMERGENCY_DELAY);
+  let totalWindow = targetTs - startTimeSec;
   let labelText = 'Time until emergency claim';
 
   if (contractState.resultState === 1 && contractState.challengeDeadline > 0) {
@@ -2112,8 +2125,8 @@ async function doClaim() {
 
   try {
     const cell = new TonWeb.boc.Cell();
-    // 0x700 Settle (permissionless). In RS_PENDING state, DISPUTE_EMERGENCY (3 days) after
-    // startTime the contract performs doRefund — returns deposits to the participants' vault addresses.
+    // 0x700 Settle (permissionless). In RS_PENDING state, after resultEmergencyDeadline (startTime + 3 days,
+    // 30 days for predictions) the contract performs doRefund — returns deposits to the participants' vault addresses.
     cell.bits.writeUint(0x700, 32);          // opcode Settle
     if (!/^\d+$/.test(id)) throw new Error('Deal ID must be an unsigned integer');
     cell.bits.writeUint(new TonWeb.utils.BN(id, 10), 64); // dealId
@@ -2327,8 +2340,9 @@ function getSettlementEligibility() {
   let ready = false;
   let reason = 'Settlement window is not open';
   if (startTimeSec !== null && contractState.resultState === 0) {
-    ready = now >= startTimeSec + EMERGENCY_DELAY;
-    reason = ready ? 'Emergency refund is available' : 'Waiting for the 3-day no-result emergency deadline';
+    ready = now >= (contractState.resultEmergencyDeadline || (startTimeSec + EMERGENCY_DELAY));
+    reason = ready ? 'Emergency refund is available'
+      : `Waiting for the no-result emergency deadline (${contractState.eventType === 100 ? '30 days after betting closes' : '3 days after the start'})`;
   } else if (contractState.resultState === 1) {
     ready = now > contractState.challengeDeadline;
     reason = ready ? 'Unchallenged result can be settled' : 'Challenge window is still open';
